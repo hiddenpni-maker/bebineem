@@ -1,6 +1,6 @@
 import { Server, Socket } from 'socket.io';
-import { RoomManager } from '../rooms/roomManager';
-import { MediaMode } from '../types/room';
+import { RoomManager } from './roomManager';
+import { MediaMode } from './room';
 
 const ALLOWED_REACTIONS = new Set(['😂', '😮', '😢', '🔥', '❤️', '👏', '🍿', '🤯']);
 
@@ -334,6 +334,42 @@ export function registerSocketHandlers(
         emoji,
         senderName: sender?.name ?? 'کاربر',
         sentAtMs: now,
+      });
+    });
+
+    // --- WebRTC P2P Live Broadcast Signaling (zero video bandwidth on server) ---
+    socket.on('rtc:start_broadcast', (payload?: { title?: string }) => {
+      const room = roomManager.getRoomBySocket(socket.id);
+      if (!room) return;
+      if (roomManager.startLiveBroadcast(room, socket.id, payload?.title ?? 'پخش زنده')) {
+        io.to(room.code).emit('room:updated', roomManager.serializeRoom(room));
+      }
+    });
+
+    socket.on('rtc:stop_broadcast', () => {
+      const room = roomManager.getRoomBySocket(socket.id);
+      if (!room) return;
+      if (roomManager.stopLiveBroadcast(room, socket.id)) {
+        io.to(room.code).emit('room:updated', roomManager.serializeRoom(room));
+      }
+    });
+
+    socket.on('rtc:viewer_join', (payload?: { hostId?: string }) => {
+      const room = roomManager.getRoomBySocket(socket.id);
+      if (!room || !room.liveBroadcast) return;
+      const hostId = payload?.hostId || room.liveBroadcast.hostId;
+      if (hostId && hostId !== socket.id && room.participants.has(hostId)) {
+        io.to(hostId).emit('rtc:viewer_join', { viewerId: socket.id });
+      }
+    });
+
+    socket.on('rtc:signal', (payload?: { to?: string; data?: unknown }) => {
+      const room = roomManager.getRoomBySocket(socket.id);
+      if (!room || !payload?.to || !payload?.data) return;
+      if (!room.participants.has(payload.to)) return;
+      io.to(payload.to).emit('rtc:signal', {
+        from: socket.id,
+        data: payload.data,
       });
     });
 

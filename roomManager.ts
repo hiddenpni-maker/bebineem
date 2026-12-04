@@ -8,7 +8,7 @@ import {
   RoomPoll,
   SerializedRoom,
   SubtitleState,
-} from '../types/room';
+} from './room';
 
 const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const ROOM_CODE_LENGTH = 6;
@@ -73,6 +73,7 @@ export class RoomManager {
       recentMessages: [],
       queue: [],
       poll: null,
+      liveBroadcast: null,
       createdAtMs: now,
       lastActivityMs: now,
     };
@@ -132,6 +133,9 @@ export class RoomManager {
     }
 
     room.participants.delete(socketId);
+    if (room.liveBroadcast && room.liveBroadcast.hostId === socketId) {
+      room.liveBroadcast = null;
+    }
     room.lastActivityMs = Date.now();
 
     if (room.participants.size === 0) {
@@ -450,6 +454,7 @@ export class RoomManager {
       recentMessages: room.recentMessages,
       queue: room.queue,
       poll: room.poll,
+      liveBroadcast: room.liveBroadcast,
       serverTimeMs: Date.now(),
     };
   }

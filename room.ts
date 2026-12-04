@@ -69,6 +69,13 @@ export interface RoomPoll {
   createdAtMs: number;
 }
 
+export interface LiveBroadcastState {
+  hostId: string;
+  hostName: string;
+  title: string;
+  startedAtMs: number;
+}
+
 export interface Room {
   code: string;
   hostId: string;
@@ -80,6 +87,7 @@ export interface Room {
   recentMessages: ChatMessage[];
   queue: QueueItem[];
   poll: RoomPoll | null;
+  liveBroadcast: LiveBroadcastState | null;
   createdAtMs: number;
   lastActivityMs: number;
   /** Set when the last participant leaves; room stays alive during grace period. */
@@ -97,5 +105,6 @@ export interface SerializedRoom {
   recentMessages: ChatMessage[];
   queue: QueueItem[];
   poll: RoomPoll | null;
+  liveBroadcast: LiveBroadcastState | null;
   serverTimeMs: number;
 }
