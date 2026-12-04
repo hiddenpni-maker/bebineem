@@ -1,0 +1,23 @@
+{
+  "servers": [
+    "https://USERNAME-bebineem-server.hf.space",
+    "https://bebineem-server.onrender.com"
+  ],
+  "latestVersion": "1.0.0",
+  "minRequiredVersion": "1.0.0",
+  "releaseNotes": [
+    "پخش هم‌زمان بدون لگ با موتور سینک نرم",
+    "تعمیرکار خودکار زیرنویس فارسی و فونت وزیرمتن",
+    "تم روباهی جدید و آپدیت درون‌برنامه‌ای با قابلیت ادامه دانلود"
+  ],
+  "downloads": {
+    "windows": {
+      "url": "https://github.com/USERNAME/bebineem/releases/latest/download/bebineem-windows-setup.exe",
+      "fileName": "bebineem-windows-setup.exe"
+    },
+    "android": {
+      "url": "https://github.com/USERNAME/bebineem/releases/latest/download/bebineem-android.apk",
+      "fileName": "bebineem-android.apk"
+    }
+  }
+}

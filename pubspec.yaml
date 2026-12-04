@@ -1,0 +1,30 @@
+name: bebineem
+description: "ببینیم — اپلیکیشن تماشای هم‌زمان فیلم و سریال برای اندروید و ویندوز با تم روباهی"
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.3.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  media_kit: ^1.1.11
+  media_kit_video: ^1.2.5
+  media_kit_libs_video: ^1.0.5
+  socket_io_client: ^2.0.3+1
+  file_picker: ^8.1.2
+  google_fonts: ^6.2.1
+  shared_preferences: ^2.3.2
+  path_provider: ^2.1.4
+  open_filex: ^4.5.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
