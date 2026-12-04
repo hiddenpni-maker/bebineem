@@ -1,6 +1,6 @@
 import { Server, Socket } from 'socket.io';
-import { RoomManager } from './roomManager';
-import { MediaMode } from './room';
+import { RoomManager } from '../rooms/roomManager';
+import { MediaMode } from '../types/room';
 
 const ALLOWED_REACTIONS = new Set(['😂', '😮', '😢', '🔥', '❤️', '👏', '🍿', '🤯']);
 

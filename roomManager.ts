@@ -8,7 +8,7 @@ import {
   RoomPoll,
   SerializedRoom,
   SubtitleState,
-} from './room';
+} from '../types/room';
 
 const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const ROOM_CODE_LENGTH = 6;

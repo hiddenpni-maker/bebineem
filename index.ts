@@ -19,7 +19,7 @@ const roomManager = new RoomManager(ROOM_IDLE_TTL_MS);
 
 app.get('/health', (_req, res) => {
   res.json({
-    service: 'bebineem-server',
+    service: 'bebineem-server', version: '2.3.0',
     status: 'ok',
     activeRooms: roomManager.getRoomCount(),
     serverTimeMs: Date.now(),
