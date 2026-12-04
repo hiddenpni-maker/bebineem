@@ -39,7 +39,7 @@ registerSocketHandlers(io, roomManager, { maxSubtitleBytes: MAX_SUBTITLE_BYTES }
 
 // Periodically prune abandoned rooms to keep memory footprint tiny.
 const pruneTimer = setInterval(() => {
-  roomManager.pruneIdleRooms();
+  roomManager.cleanupIdleRooms();
 }, 10 * 60 * 1000);
 
 httpServer.listen(PORT, () => {
