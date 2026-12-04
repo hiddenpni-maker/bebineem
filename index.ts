@@ -17,13 +17,86 @@ app.use(express.json());
 
 const roomManager = new RoomManager(ROOM_IDLE_TTL_MS);
 
+interface IceServerEntry {
+  urls: string | string[];
+  username?: string;
+  credential?: string;
+}
+
+let cachedMeteredServers: { expiresAt: number; servers: IceServerEntry[] } | null = null;
+
+async function getIceServers(): Promise<IceServerEntry[]> {
+  const servers: IceServerEntry[] = [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun.cloudflare.com:3478' },
+    { urls: 'stun:stun.expressturn.com:3478' },
+  ];
+
+  // Primary TURN (e.g. ExpressTURN via Railway env vars)
+  const turnUsername = (process.env.TURN_USERNAME || '').trim();
+  const turnCredential = (process.env.TURN_CREDENTIAL || '').trim();
+  if (turnUsername && turnCredential) {
+    const rawUrls = (process.env.TURN_URLS || '').trim();
+    const urls = rawUrls
+      ? rawUrls.split(',').map((u) => u.trim()).filter(Boolean)
+      : [
+          'turn:free.expressturn.com:3478?transport=udp',
+          'turn:free.expressturn.com:3478?transport=tcp',
+        ];
+    servers.push({
+      urls,
+      username: turnUsername,
+      credential: turnCredential,
+    });
+  }
+
+  // Optional Metered Open Relay (port 443 TURNS/TLS) via Railway env vars
+  const meteredKey = (process.env.METERED_API_KEY || '').trim();
+  const meteredApp = (process.env.METERED_APP_NAME || '').trim();
+  if (meteredKey && meteredApp) {
+    const now = Date.now();
+    if (cachedMeteredServers && cachedMeteredServers.expiresAt > now) {
+      servers.push(...cachedMeteredServers.servers);
+    } else {
+      try {
+        const resp = await fetch(
+          `https://${encodeURIComponent(meteredApp)}.metered.live/api/v1/turn/credentials?apiKey=${encodeURIComponent(meteredKey)}`
+        );
+        if (resp.ok) {
+          const data = (await resp.json()) as IceServerEntry[];
+          if (Array.isArray(data) && data.length > 0) {
+            cachedMeteredServers = { expiresAt: now + 10 * 60 * 1000, servers: data };
+            servers.push(...data);
+          }
+        }
+      } catch (_) {
+        // Ignore transient Metered fetch errors and fall back to configured TURN/STUN
+      }
+    }
+  }
+
+  return servers;
+}
+
 app.get('/health', (_req, res) => {
   res.json({
-    service: 'bebineem-server', version: '2.3.0',
+    service: 'bebineem-server',
+    version: '2.3.1',
     status: 'ok',
+    turnConfigured: Boolean(
+      (process.env.TURN_USERNAME && process.env.TURN_CREDENTIAL) ||
+        (process.env.METERED_API_KEY && process.env.METERED_APP_NAME)
+    ),
     activeRooms: roomManager.getRoomCount(),
     serverTimeMs: Date.now(),
   });
+});
+
+app.get('/ice-config', async (_req, res) => {
+  const iceServers = await getIceServers();
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ iceServers, iceTransportPolicy: 'all' });
 });
 
 const httpServer = http.createServer(app);
