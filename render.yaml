@@ -1,0 +1,17 @@
+# Render.com Blueprint — 2-click free deployment directly from GitHub
+services:
+  - type: web
+    name: bebineem-server
+    runtime: node
+    plan: free
+    rootDir: server
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: CORS_ORIGIN
+        value: "*"
+      - key: MAX_SUBTITLE_BYTES
+        value: "524288"
