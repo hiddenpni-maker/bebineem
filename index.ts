@@ -82,7 +82,7 @@ async function getIceServers(): Promise<IceServerEntry[]> {
 app.get('/health', (_req, res) => {
   res.json({
     service: 'bebineem-server',
-    version: '2.3.1',
+    version: '2.4.0',
     status: 'ok',
     turnConfigured: Boolean(
       (process.env.TURN_USERNAME && process.env.TURN_CREDENTIAL) ||
@@ -105,7 +105,7 @@ const io = new Server(httpServer, {
     origin: CORS_ORIGIN,
     methods: ['GET', 'POST'],
   },
-  maxHttpBufferSize: Math.max(1024 * 1024, MAX_SUBTITLE_BYTES * 2),
+  maxHttpBufferSize: Math.max(4 * 1024 * 1024, MAX_SUBTITLE_BYTES * 2),
 });
 
 registerSocketHandlers(io, roomManager, { maxSubtitleBytes: MAX_SUBTITLE_BYTES });

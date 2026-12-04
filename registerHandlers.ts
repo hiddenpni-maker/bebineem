@@ -337,7 +337,7 @@ export function registerSocketHandlers(
       });
     });
 
-    // --- WebRTC P2P Live Broadcast Signaling (zero video bandwidth on server) ---
+    // --- Live Broadcast Signaling & HTTPS/WSS Port-443 Media Relay (VPN-free) ---
     socket.on('rtc:start_broadcast', (payload?: { title?: string }) => {
       const room = roomManager.getRoomBySocket(socket.id);
       if (!room) return;
@@ -350,7 +350,34 @@ export function registerSocketHandlers(
       const room = roomManager.getRoomBySocket(socket.id);
       if (!room) return;
       if (roomManager.stopLiveBroadcast(room, socket.id)) {
+        io.to(room.code).emit('relay:stopped', { hostId: socket.id });
         io.to(room.code).emit('room:updated', roomManager.serializeRoom(room));
+      }
+    });
+
+    // Binary WebM chunk relay over Railway's WSS port 443 (works without VPN in Iran)
+    socket.on(
+      'relay:chunk',
+      (payload?: { mimeType?: string; isInit?: boolean; chunk?: Buffer | ArrayBuffer }) => {
+        const room = roomManager.getRoomBySocket(socket.id);
+        if (!room || !room.liveBroadcast || room.liveBroadcast.hostId !== socket.id) return;
+        if (!payload?.chunk) return;
+        socket.to(room.code).emit('relay:chunk', {
+          hostId: socket.id,
+          hostName: room.liveBroadcast.hostName,
+          mimeType: payload.mimeType || 'video/webm;codecs=vp8,opus',
+          isInit: Boolean(payload.isInit),
+          chunk: payload.chunk,
+        });
+      },
+    );
+
+    socket.on('relay:join', () => {
+      const room = roomManager.getRoomBySocket(socket.id);
+      if (!room || !room.liveBroadcast) return;
+      const hostId = room.liveBroadcast.hostId;
+      if (hostId && hostId !== socket.id && room.participants.has(hostId)) {
+        io.to(hostId).emit('relay:viewer_joined', { viewerId: socket.id });
       }
     });
 
