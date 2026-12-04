@@ -442,6 +442,27 @@ export class RoomManager {
     return true;
   }
 
+  public startLiveBroadcast(room: Room, socketId: string, title: string): boolean {
+    const sender = room.participants.get(socketId);
+    if (!sender) return false;
+    room.liveBroadcast = {
+      hostId: socketId,
+      hostName: sender.name,
+      title: (title || 'پخش زنده P2P').trim().slice(0, 120),
+      startedAtMs: Date.now(),
+    };
+    room.lastActivityMs = Date.now();
+    return true;
+  }
+
+  public stopLiveBroadcast(room: Room, socketId: string): boolean {
+    if (!room.liveBroadcast) return false;
+    if (room.liveBroadcast.hostId !== socketId && room.hostId !== socketId) return false;
+    room.liveBroadcast = null;
+    room.lastActivityMs = Date.now();
+    return true;
+  }
+
   public serializeRoom(room: Room): SerializedRoom {
     return {
       code: room.code,
