@@ -1,8 +1,7 @@
 {
   "servers": [
-    "https://USERNAME-bebineem-server.hf.space",
-    "https://bebineem-server.onrender.com"
-  ],
+  "https://bebineem-production.up.railway.app"
+],
   "latestVersion": "1.0.0",
   "minRequiredVersion": "1.0.0",
   "releaseNotes": [
