@@ -2,7 +2,7 @@ import { Server, Socket } from 'socket.io';
 import { RoomManager } from '../rooms/roomManager';
 import { MediaMode } from '../types/room';
 
-const ALLOWED_REACTIONS = new Set(['😂', '😮', '😢', '🔥', '❤️', '👏']);
+const ALLOWED_REACTIONS = new Set(['😂', '😮', '😢', '🔥', '❤️', '👏', '🍿', '🤯']);
 
 interface HandlerOptions {
   maxSubtitleBytes: number;
@@ -41,7 +41,7 @@ export function registerSocketHandlers(
     socket.on(
       'room:join',
       (payload: { code?: string; name?: string }, ack?: (res: unknown) => void) => {
-        const code = (payload?.code ?? '').trim().toUpperCase();
+        const code = (payload?.code ?? '').replace(/\s+/g, '').toUpperCase().slice(0, 6);
         if (!code) {
           if (typeof ack === 'function') {
             ack({ ok: false, error: 'کد اتاق وارد نشده است.' });
@@ -52,7 +52,7 @@ export function registerSocketHandlers(
         const room = roomManager.joinRoom(socket.id, code, payload?.name ?? '');
         if (!room) {
           if (typeof ack === 'function') {
-            ack({ ok: false, error: 'اتاقی با این کد پیدا نشد.' });
+            ack({ ok: false, error: 'اتاقی با این کد پیدا نشد یا منقضی شده است.' });
           }
           return;
         }
@@ -87,6 +87,22 @@ export function registerSocketHandlers(
       if (updated) {
         io.to(room.code).emit('room:updated', roomManager.serializeRoom(room));
       }
+    });
+
+    socket.on('room:countdown', (payload?: { seconds?: number }) => {
+      const room = roomManager.getRoomBySocket(socket.id);
+      if (!room) return;
+      if (!roomManager.canControl(room, socket.id)) {
+        socket.emit('room:error', { message: 'فقط میزبان می‌تواند شمارش معکوس شروع کند.' });
+        return;
+      }
+      const seconds = Math.max(3, Math.min(5, Math.round(Number(payload?.seconds ?? 3))));
+      const sender = room.participants.get(socket.id);
+      io.to(room.code).emit('room:countdown', {
+        seconds,
+        startedAtMs: Date.now(),
+        actorName: sender?.name ?? 'میزبان',
+      });
     });
 
     socket.on(
@@ -131,6 +147,73 @@ export function registerSocketHandlers(
       const room = roomManager.getRoomBySocket(socket.id);
       if (!room || typeof payload?.durationSec !== 'number') return;
       if (roomManager.reportLocalDuration(room, socket.id, payload.durationSec)) {
+        io.to(room.code).emit('room:updated', roomManager.serializeRoom(room));
+      }
+    });
+
+    // --- Playlist Queue ---
+    socket.on('queue:add', (payload: { url?: string; title?: string }) => {
+      const room = roomManager.getRoomBySocket(socket.id);
+      if (!room) return;
+      const added = roomManager.addToQueue(
+        room,
+        socket.id,
+        payload?.url ?? '',
+        payload?.title ?? '',
+      );
+      if (!added) {
+        socket.emit('room:error', { message: 'امکان افزودن لینک به صف وجود ندارد.' });
+        return;
+      }
+      io.to(room.code).emit('room:updated', roomManager.serializeRoom(room));
+    });
+
+    socket.on('queue:remove', (payload: { id?: string }) => {
+      const room = roomManager.getRoomBySocket(socket.id);
+      if (!room || !payload?.id) return;
+      if (roomManager.removeFromQueue(room, socket.id, payload.id)) {
+        io.to(room.code).emit('room:updated', roomManager.serializeRoom(room));
+      }
+    });
+
+    socket.on('queue:play_next', () => {
+      const room = roomManager.getRoomBySocket(socket.id);
+      if (!room) return;
+      const next = roomManager.playNextFromQueue(room, socket.id);
+      if (next) {
+        io.to(room.code).emit('room:updated', roomManager.serializeRoom(room));
+      }
+    });
+
+    // --- Live Movie Polls ---
+    socket.on('poll:create', (payload: { question?: string; options?: string[] }) => {
+      const room = roomManager.getRoomBySocket(socket.id);
+      if (!room) return;
+      const poll = roomManager.createPoll(
+        room,
+        socket.id,
+        payload?.question ?? '',
+        Array.isArray(payload?.options) ? payload.options : [],
+      );
+      if (!poll) {
+        socket.emit('room:error', { message: 'سؤال و حداقل ۲ گزینه برای نظرسنجی لازم است.' });
+        return;
+      }
+      io.to(room.code).emit('room:updated', roomManager.serializeRoom(room));
+    });
+
+    socket.on('poll:vote', (payload: { optionId?: string }) => {
+      const room = roomManager.getRoomBySocket(socket.id);
+      if (!room || !payload?.optionId) return;
+      if (roomManager.votePoll(room, socket.id, payload.optionId)) {
+        io.to(room.code).emit('room:updated', roomManager.serializeRoom(room));
+      }
+    });
+
+    socket.on('poll:close', () => {
+      const room = roomManager.getRoomBySocket(socket.id);
+      if (!room) return;
+      if (roomManager.closePoll(room, socket.id)) {
         io.to(room.code).emit('room:updated', roomManager.serializeRoom(room));
       }
     });
@@ -222,6 +305,18 @@ export function registerSocketHandlers(
       }
     });
 
+    socket.on('chat:typing', (payload: { isTyping?: boolean }) => {
+      const room = roomManager.getRoomBySocket(socket.id);
+      if (!room) return;
+      const sender = room.participants.get(socket.id);
+      if (!sender) return;
+      socket.to(room.code).emit('chat:typing', {
+        senderId: socket.id,
+        senderName: sender.name,
+        isTyping: Boolean(payload?.isTyping),
+      });
+    });
+
     socket.on('chat:reaction', (payload: { emoji?: string }) => {
       const room = roomManager.getRoomBySocket(socket.id);
       if (!room) return;
@@ -230,7 +325,7 @@ export function registerSocketHandlers(
 
       const now = Date.now();
       const prev = lastReactionAt.get(socket.id) ?? 0;
-      if (now - prev < 400) return; // Simple anti-spam throttle
+      if (now - prev < 350) return;
       lastReactionAt.set(socket.id, now);
 
       const sender = room.participants.get(socket.id);

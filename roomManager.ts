@@ -3,22 +3,27 @@ import {
   ChatMessage,
   MediaSource,
   Participant,
+  QueueItem,
   Room,
+  RoomPoll,
   SerializedRoom,
   SubtitleState,
 } from '../types/room';
 
 const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const ROOM_CODE_LENGTH = 6;
-const MAX_CHAT_HISTORY = 50;
+const MAX_CHAT_HISTORY = 80;
+const MAX_QUEUE_ITEMS = 30;
 const DURATION_MISMATCH_THRESHOLD_SEC = 3.0;
+/** Keep an empty room alive for 2 minutes so mobile hosts can switch apps to share the code. */
+const EMPTY_ROOM_GRACE_MS = 120_000;
 
 export class RoomManager {
   private readonly rooms = new Map<string, Room>();
   private readonly socketToRoom = new Map<string, string>();
   private readonly idleTtlMs: number;
 
-  constructor(idleTtlMs = 7200000) {
+  constructor(idleTtlMs = 7_200_000) {
     this.idleTtlMs = idleTtlMs;
   }
 
@@ -33,7 +38,7 @@ export class RoomManager {
         return code;
       }
     }
-    return crypto.randomBytes(4).toString('hex').toUpperCase();
+    return crypto.randomBytes(3).toString('hex').toUpperCase();
   }
 
   public createRoom(socketId: string, rawName: string): Room {
@@ -66,6 +71,8 @@ export class RoomManager {
       subtitle: null,
       participants: new Map([[socketId, host]]),
       recentMessages: [],
+      queue: [],
+      poll: null,
       createdAtMs: now,
       lastActivityMs: now,
     };
@@ -76,23 +83,35 @@ export class RoomManager {
   }
 
   public joinRoom(socketId: string, rawCode: string, rawName: string): Room | null {
-    const code = rawCode.trim().toUpperCase();
+    const code = rawCode.replace(/\s+/g, '').toUpperCase().slice(0, ROOM_CODE_LENGTH);
     const room = this.rooms.get(code);
     if (!room) {
+      return null;
+    }
+
+    // If the room already exceeded its empty grace period, evict it now.
+    if (room.emptySinceMs && Date.now() - room.emptySinceMs > EMPTY_ROOM_GRACE_MS) {
+      this.rooms.delete(code);
       return null;
     }
 
     this.leaveRoom(socketId);
 
     const now = Date.now();
+    const wasEmpty = room.participants.size === 0;
     const participant: Participant = {
       id: socketId,
-      name: this.sanitizeName(rawName, `مهمان ${room.participants.size + 1}`),
-      isHost: false,
+      name: this.sanitizeName(rawName, wasEmpty ? 'میزبان' : `مهمان ${room.participants.size + 1}`),
+      isHost: wasEmpty,
       isBuffering: false,
       durationMismatch: false,
       joinedAtMs: now,
     };
+
+    if (wasEmpty) {
+      room.hostId = socketId;
+      room.emptySinceMs = undefined;
+    }
 
     room.participants.set(socketId, participant);
     room.lastActivityMs = now;
@@ -116,7 +135,11 @@ export class RoomManager {
     room.lastActivityMs = Date.now();
 
     if (room.participants.size === 0) {
-      this.rooms.delete(code);
+      // Keep room alive for grace period instead of deleting immediately.
+      room.emptySinceMs = Date.now();
+      room.playback.isPlaying = false;
+      room.playback.pausedForBuffer = false;
+      room.playback.bufferingUserName = undefined;
       return { room: null, roomCode: code };
     }
 
@@ -131,9 +154,7 @@ export class RoomManager {
       }
     }
 
-    // If the leaving user was the one causing a buffer pause, re-evaluate buffer state.
     this.recomputeBufferPause(room);
-
     return { room, roomCode: code };
   }
 
@@ -155,84 +176,6 @@ export class RoomManager {
     return true;
   }
 
-  public getEffectivePosition(room: Room, nowMs = Date.now()): number {
-    if (!room.playback.isPlaying) {
-      return room.playback.positionSec;
-    }
-    const elapsedSec = Math.max(0, (nowMs - room.playback.updatedAtMs) / 1000);
-    return room.playback.positionSec + elapsedSec;
-  }
-
-  public updatePlayback(
-    room: Room,
-    socketId: string,
-    isPlaying: boolean,
-    positionSec: number,
-  ): boolean {
-    if (!this.canControl(room, socketId)) return false;
-    const now = Date.now();
-    room.playback = {
-      isPlaying,
-      positionSec: Math.max(0, positionSec),
-      updatedAtMs: now,
-      pausedForBuffer: false,
-      bufferingUserName: undefined,
-    };
-    room.lastActivityMs = now;
-    return true;
-  }
-
-  public setParticipantBuffering(
-    room: Room,
-    socketId: string,
-    isBuffering: boolean,
-  ): { changed: boolean; autoPaused: boolean; autoResumed: boolean } {
-    const participant = room.participants.get(socketId);
-    if (!participant || participant.isBuffering === isBuffering) {
-      return { changed: false, autoPaused: false, autoResumed: false };
-    }
-
-    participant.isBuffering = isBuffering;
-    room.lastActivityMs = Date.now();
-
-    const result = this.recomputeBufferPause(room);
-    return { changed: true, ...result };
-  }
-
-  private recomputeBufferPause(room: Room): { autoPaused: boolean; autoResumed: boolean } {
-    const now = Date.now();
-    const bufferingUsers = Array.from(room.participants.values()).filter((p) => p.isBuffering);
-
-    if (bufferingUsers.length > 0 && room.playback.isPlaying) {
-      const currentPos = this.getEffectivePosition(room, now);
-      room.playback = {
-        isPlaying: false,
-        positionSec: currentPos,
-        updatedAtMs: now,
-        pausedForBuffer: true,
-        bufferingUserName: bufferingUsers[0].name,
-      };
-      return { autoPaused: true, autoResumed: false };
-    }
-
-    if (bufferingUsers.length === 0 && room.playback.pausedForBuffer) {
-      room.playback = {
-        isPlaying: true,
-        positionSec: room.playback.positionSec,
-        updatedAtMs: now,
-        pausedForBuffer: false,
-        bufferingUserName: undefined,
-      };
-      return { autoPaused: false, autoResumed: true };
-    }
-
-    if (bufferingUsers.length > 0 && room.playback.pausedForBuffer) {
-      room.playback.bufferingUserName = bufferingUsers[0].name;
-    }
-
-    return { autoPaused: false, autoResumed: false };
-  }
-
   public setMediaSource(room: Room, socketId: string, media: MediaSource): boolean {
     if (!this.canControl(room, socketId)) return false;
     const now = Date.now();
@@ -243,20 +186,11 @@ export class RoomManager {
       updatedAtMs: now,
       pausedForBuffer: false,
     };
-
-    for (const participant of room.participants.values()) {
-      participant.isBuffering = false;
-      if (participant.id === socketId && media.durationSec) {
-        participant.localDurationSec = media.durationSec;
-        participant.durationMismatch = false;
-      } else {
-        participant.durationMismatch = this.isDurationMismatched(
-          media.durationSec,
-          participant.localDurationSec,
-        );
-      }
+    for (const p of room.participants.values()) {
+      p.isBuffering = false;
+      p.durationMismatch = false;
+      p.localDurationSec = undefined;
     }
-
     room.lastActivityMs = now;
     return true;
   }
@@ -268,25 +202,78 @@ export class RoomManager {
     }
 
     participant.localDurationSec = durationSec;
-    if (room.hostId === socketId && room.media.mode === 'local') {
+    if (participant.isHost && room.media.mode === 'local') {
       room.media.durationSec = durationSec;
-      for (const p of room.participants.values()) {
-        p.durationMismatch = this.isDurationMismatched(durationSec, p.localDurationSec);
-      }
-    } else {
-      participant.durationMismatch = this.isDurationMismatched(
-        room.media.durationSec,
-        durationSec,
-      );
     }
 
+    const referenceDuration = room.media.durationSec;
+    if (typeof referenceDuration === 'number' && referenceDuration > 0) {
+      for (const p of room.participants.values()) {
+        if (typeof p.localDurationSec === 'number') {
+          p.durationMismatch =
+            Math.abs(p.localDurationSec - referenceDuration) > DURATION_MISMATCH_THRESHOLD_SEC;
+        }
+      }
+    }
     room.lastActivityMs = Date.now();
     return true;
   }
 
-  private isDurationMismatched(hostDurationSec?: number, localDurationSec?: number): boolean {
-    if (!hostDurationSec || !localDurationSec) return false;
-    return Math.abs(hostDurationSec - localDurationSec) > DURATION_MISMATCH_THRESHOLD_SEC;
+  public updatePlayback(
+    room: Room,
+    socketId: string,
+    isPlaying: boolean,
+    positionSec: number,
+  ): boolean {
+    if (!this.canControl(room, socketId)) return false;
+
+    const now = Date.now();
+    room.playback = {
+      isPlaying: room.playback.pausedForBuffer ? false : isPlaying,
+      positionSec: Math.max(0, positionSec),
+      updatedAtMs: now,
+      pausedForBuffer: room.playback.pausedForBuffer,
+      bufferingUserName: room.playback.bufferingUserName,
+    };
+    room.lastActivityMs = now;
+    return true;
+  }
+
+  public setParticipantBuffering(
+    room: Room,
+    socketId: string,
+    isBuffering: boolean,
+  ): { changed: boolean } {
+    const participant = room.participants.get(socketId);
+    if (!participant || participant.isBuffering === isBuffering) {
+      return { changed: false };
+    }
+
+    participant.isBuffering = isBuffering;
+    room.lastActivityMs = Date.now();
+    this.recomputeBufferPause(room);
+    return { changed: true };
+  }
+
+  private recomputeBufferPause(room: Room): void {
+    const now = Date.now();
+    const bufferingUsers = Array.from(room.participants.values()).filter((p) => p.isBuffering);
+
+    if (bufferingUsers.length > 0) {
+      if (room.playback.isPlaying) {
+        const elapsed = Math.max(0, (now - room.playback.updatedAtMs) / 1000);
+        room.playback.positionSec += elapsed;
+      }
+      room.playback.isPlaying = false;
+      room.playback.pausedForBuffer = true;
+      room.playback.bufferingUserName = bufferingUsers[0].name;
+      room.playback.updatedAtMs = now;
+    } else if (room.playback.pausedForBuffer) {
+      room.playback.pausedForBuffer = false;
+      room.playback.bufferingUserName = undefined;
+      room.playback.isPlaying = true;
+      room.playback.updatedAtMs = now;
+    }
   }
 
   public setSubtitle(
@@ -298,7 +285,7 @@ export class RoomManager {
     if (!this.canControl(room, socketId)) return null;
     const now = Date.now();
     const subtitle: SubtitleState = {
-      fileName: fileName.slice(0, 160),
+      fileName: fileName.trim().slice(0, 120) || 'subtitle.srt',
       content,
       offsetSec: 0,
       updatedAtMs: now,
@@ -309,61 +296,174 @@ export class RoomManager {
   }
 
   public setSubtitleOffset(room: Room, socketId: string, offsetSec: number): number | null {
-    if (!this.canControl(room, socketId) || !room.subtitle) return null;
-    const clamped = Math.max(-60, Math.min(60, Math.round(offsetSec * 10) / 10));
+    if (!this.canControl(room, socketId)) return null;
+    if (!room.subtitle || !Number.isFinite(offsetSec)) return null;
+
+    const clamped = Math.max(-30, Math.min(30, Math.round(offsetSec * 10) / 10));
     room.subtitle.offsetSec = clamped;
     room.subtitle.updatedAtMs = Date.now();
-    room.lastActivityMs = room.subtitle.updatedAtMs;
+    room.lastActivityMs = Date.now();
     return clamped;
   }
 
   public addChatMessage(room: Room, socketId: string, rawText: string): ChatMessage | null {
     const participant = room.participants.get(socketId);
-    const text = rawText.trim().slice(0, 400);
+    const text = rawText.trim().slice(0, 500);
     if (!participant || !text) return null;
 
     const message: ChatMessage = {
       id: crypto.randomUUID(),
-      senderId: participant.id,
+      senderId: socketId,
       senderName: participant.name,
       text,
       sentAtMs: Date.now(),
     };
-
     room.recentMessages.push(message);
     if (room.recentMessages.length > MAX_CHAT_HISTORY) {
       room.recentMessages.shift();
     }
-    room.lastActivityMs = message.sentAtMs;
+    room.lastActivityMs = Date.now();
     return message;
   }
 
+  // --- Up-Next Playlist Queue ---
+
+  public addToQueue(
+    room: Room,
+    socketId: string,
+    rawUrl: string,
+    rawTitle: string,
+  ): QueueItem | null {
+    if (!this.canControl(room, socketId)) return null;
+    const url = rawUrl.trim();
+    if (!/^https?:\/\/.+/i.test(url)) return null;
+    if (room.queue.length >= MAX_QUEUE_ITEMS) return null;
+
+    const participant = room.participants.get(socketId);
+    const item: QueueItem = {
+      id: crypto.randomUUID(),
+      title: rawTitle.trim().slice(0, 140) || 'لینک مستقیم',
+      url,
+      addedBy: participant?.name ?? 'کاربر',
+      addedAtMs: Date.now(),
+    };
+    room.queue.push(item);
+    room.lastActivityMs = Date.now();
+    return item;
+  }
+
+  public removeFromQueue(room: Room, socketId: string, itemId: string): boolean {
+    if (!this.canControl(room, socketId)) return false;
+    const before = room.queue.length;
+    room.queue = room.queue.filter((q) => q.id !== itemId);
+    if (room.queue.length !== before) {
+      room.lastActivityMs = Date.now();
+      return true;
+    }
+    return false;
+  }
+
+  public playNextFromQueue(room: Room, socketId: string): QueueItem | null {
+    if (!this.canControl(room, socketId)) return null;
+    const next = room.queue.shift();
+    if (!next) return null;
+
+    this.setMediaSource(room, socketId, {
+      mode: 'url',
+      title: next.title,
+      url: next.url,
+    });
+    return next;
+  }
+
+  // --- Live Movie Poll / Voting ---
+
+  public createPoll(
+    room: Room,
+    socketId: string,
+    rawQuestion: string,
+    rawOptions: string[],
+  ): RoomPoll | null {
+    const participant = room.participants.get(socketId);
+    if (!participant) return null;
+
+    const question = rawQuestion.trim().slice(0, 140);
+    const cleanedOptions = rawOptions
+      .map((o) => o.trim().slice(0, 80))
+      .filter((o) => o.length > 0)
+      .slice(0, 5);
+
+    if (!question || cleanedOptions.length < 2) return null;
+
+    const poll: RoomPoll = {
+      id: crypto.randomUUID(),
+      question,
+      createdBy: participant.name,
+      options: cleanedOptions.map((text, idx) => ({
+        id: `opt_${idx}_${Date.now()}`,
+        text,
+        voterIds: [],
+      })),
+      isOpen: true,
+      createdAtMs: Date.now(),
+    };
+
+    room.poll = poll;
+    room.lastActivityMs = Date.now();
+    return poll;
+  }
+
+  public votePoll(room: Room, socketId: string, optionId: string): boolean {
+    const poll = room.poll;
+    if (!poll || !poll.isOpen) return false;
+    if (!room.participants.has(socketId)) return false;
+
+    const target = poll.options.find((o) => o.id === optionId);
+    if (!target) return false;
+
+    // Remove previous vote by this user from all options (single choice toggle).
+    for (const opt of poll.options) {
+      opt.voterIds = opt.voterIds.filter((id) => id !== socketId);
+    }
+    target.voterIds.push(socketId);
+    room.lastActivityMs = Date.now();
+    return true;
+  }
+
+  public closePoll(room: Room, socketId: string): boolean {
+    if (!room.poll) return false;
+    if (!this.canControl(room, socketId)) return false;
+    room.poll.isOpen = false;
+    room.lastActivityMs = Date.now();
+    return true;
+  }
+
   public serializeRoom(room: Room): SerializedRoom {
-    const now = Date.now();
     return {
       code: room.code,
       hostId: room.hostId,
       hostOnlyControl: room.hostOnlyControl,
       media: room.media,
-      playback: {
-        ...room.playback,
-        positionSec: this.getEffectivePosition(room, now),
-        updatedAtMs: now,
-      },
+      playback: room.playback,
       subtitle: room.subtitle,
       participants: Array.from(room.participants.values()),
       recentMessages: room.recentMessages,
-      serverTimeMs: now,
+      queue: room.queue,
+      poll: room.poll,
+      serverTimeMs: Date.now(),
     };
   }
 
-  public pruneIdleRooms(): number {
-    const cutoff = Date.now() - this.idleTtlMs;
+  public cleanupIdleRooms(): number {
+    const now = Date.now();
     let removed = 0;
     for (const [code, room] of this.rooms.entries()) {
-      if (room.lastActivityMs < cutoff) {
-        for (const participantId of room.participants.keys()) {
-          this.socketToRoom.delete(participantId);
+      const expiredEmpty =
+        room.emptySinceMs !== undefined && now - room.emptySinceMs > EMPTY_ROOM_GRACE_MS;
+      const expiredIdle = now - room.lastActivityMs > this.idleTtlMs;
+      if (expiredEmpty || expiredIdle) {
+        for (const socketId of room.participants.keys()) {
+          this.socketToRoom.delete(socketId);
         }
         this.rooms.delete(code);
         removed++;
@@ -376,8 +476,8 @@ export class RoomManager {
     return this.rooms.size;
   }
 
-  private sanitizeName(rawName: string, fallback: string): string {
-    const cleaned = (rawName || '').trim().slice(0, 28);
+  private sanitizeName(raw: string, fallback: string): string {
+    const cleaned = raw.trim().slice(0, 28);
     return cleaned.length > 0 ? cleaned : fallback;
   }
 }

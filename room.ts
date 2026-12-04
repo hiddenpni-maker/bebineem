@@ -46,6 +46,29 @@ export interface ChatMessage {
   sentAtMs: number;
 }
 
+export interface QueueItem {
+  id: string;
+  title: string;
+  url: string;
+  addedBy: string;
+  addedAtMs: number;
+}
+
+export interface PollOption {
+  id: string;
+  text: string;
+  voterIds: string[];
+}
+
+export interface RoomPoll {
+  id: string;
+  question: string;
+  createdBy: string;
+  options: PollOption[];
+  isOpen: boolean;
+  createdAtMs: number;
+}
+
 export interface Room {
   code: string;
   hostId: string;
@@ -55,8 +78,12 @@ export interface Room {
   subtitle: SubtitleState | null;
   participants: Map<string, Participant>;
   recentMessages: ChatMessage[];
+  queue: QueueItem[];
+  poll: RoomPoll | null;
   createdAtMs: number;
   lastActivityMs: number;
+  /** Set when the last participant leaves; room stays alive during grace period. */
+  emptySinceMs?: number;
 }
 
 export interface SerializedRoom {
@@ -68,5 +95,7 @@ export interface SerializedRoom {
   subtitle: SubtitleState | null;
   participants: Participant[];
   recentMessages: ChatMessage[];
+  queue: QueueItem[];
+  poll: RoomPoll | null;
   serverTimeMs: number;
 }

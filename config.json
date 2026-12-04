@@ -1,22 +1,13 @@
 {
+  "latest_version": "2.0.0",
+  "min_supported_version": "1.0.0",
   "servers": [
-  "https://bebineem-production.up.railway.app"
-],
-  "latestVersion": "1.0.0",
-  "minRequiredVersion": "1.0.0",
-  "releaseNotes": [
-    "پخش هم‌زمان بدون لگ با موتور سینک نرم",
-    "تعمیرکار خودکار زیرنویس فارسی و فونت وزیرمتن",
-    "تم روباهی جدید و آپدیت درون‌برنامه‌ای با قابلیت ادامه دانلود"
+    "https://bebineem-production.up.railway.app"
   ],
   "downloads": {
-    "windows": {
-      "url": "https://github.com/USERNAME/bebineem/releases/latest/download/bebineem-windows-setup.exe",
-      "fileName": "bebineem-windows-setup.exe"
-    },
-    "android": {
-      "url": "https://github.com/USERNAME/bebineem/releases/latest/download/bebineem-android.apk",
-      "fileName": "bebineem-android.apk"
-    }
-  }
+    "android_apk": "https://github.com/hiddenpni-maker/bebineem-app/actions",
+    "windows_zip": "https://github.com/hiddenpni-maker/bebineem-app/actions"
+  },
+  "changelog_fa": "نسخه ۲.۰ ببینیم: پخش مستقیم فایل روی Wi-Fi/LAN بدون فشار به سرور، تمام‌صفحه حرفه‌ای، انتخاب ترک صدا و زیرنویس داخلی MKV، نظرسنجی زنده فیلم، صف پخش سریال، شمارش معکوس ۳-۲-۱، ورودی هوشمند کد ۶ رقمی و مهلت ۲ دقیقه‌ای اتاق!",
+  "changelog_en": "Bebineem v2.0: Zero-server LAN Wi-Fi file streaming, true fullscreen, MKV audio/subtitle track picker, live movie polls, up-next queue, 3-2-1 countdown, smart 6-char room code paste, and 2-minute room grace period!"
 }
