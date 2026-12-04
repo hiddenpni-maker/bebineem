@@ -76,14 +76,22 @@ export interface LiveBroadcastState {
   startedAtMs: number;
 }
 
+export interface PendingJoinRequest {
+  id: string;
+  name: string;
+  requestedAtMs: number;
+}
+
 export interface Room {
   code: string;
   hostId: string;
   hostOnlyControl: boolean;
+  requireApproval: boolean;
   media: MediaSource;
   playback: PlaybackState;
   subtitle: SubtitleState | null;
   participants: Map<string, Participant>;
+  pendingRequests: Map<string, PendingJoinRequest>;
   recentMessages: ChatMessage[];
   queue: QueueItem[];
   poll: RoomPoll | null;
@@ -98,10 +106,12 @@ export interface SerializedRoom {
   code: string;
   hostId: string;
   hostOnlyControl: boolean;
+  requireApproval: boolean;
   media: MediaSource;
   playback: PlaybackState;
   subtitle: SubtitleState | null;
   participants: Participant[];
+  pendingRequests: PendingJoinRequest[];
   recentMessages: ChatMessage[];
   queue: QueueItem[];
   poll: RoomPoll | null;

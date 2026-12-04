@@ -3,6 +3,7 @@ import {
   ChatMessage,
   MediaSource,
   Participant,
+  PendingJoinRequest,
   QueueItem,
   Room,
   RoomPoll,
@@ -61,6 +62,7 @@ export class RoomManager {
       code,
       hostId: socketId,
       hostOnlyControl: false,
+      requireApproval: false,
       media: { mode: 'none', title: '' },
       playback: {
         isPlaying: false,
@@ -70,6 +72,7 @@ export class RoomManager {
       },
       subtitle: null,
       participants: new Map([[socketId, host]]),
+      pendingRequests: new Map(),
       recentMessages: [],
       queue: [],
       poll: null,
@@ -178,6 +181,117 @@ export class RoomManager {
     room.hostOnlyControl = hostOnly;
     room.lastActivityMs = Date.now();
     return true;
+  }
+
+  public setRequireApproval(room: Room, socketId: string, requireApproval: boolean): boolean {
+    if (room.hostId !== socketId) return false;
+    room.requireApproval = requireApproval;
+    room.lastActivityMs = Date.now();
+    return true;
+  }
+
+  public requestJoin(
+    socketId: string,
+    rawCode: string,
+    rawName: string,
+  ):
+    | { status: 'not_found' }
+    | { status: 'pending'; room: Room; request: PendingJoinRequest }
+    | { status: 'joined'; room: Room } {
+    const code = rawCode.replace(/\s+/g, '').toUpperCase().slice(0, ROOM_CODE_LENGTH);
+    const room = this.rooms.get(code);
+    if (!room) return { status: 'not_found' };
+    if (room.emptySinceMs && Date.now() - room.emptySinceMs > EMPTY_ROOM_GRACE_MS) {
+      this.rooms.delete(code);
+      return { status: 'not_found' };
+    }
+
+    if (room.requireApproval && room.participants.size > 0 && room.hostId !== socketId) {
+      this.removePendingBySocket(socketId);
+      const req: PendingJoinRequest = {
+        id: socketId,
+        name: this.sanitizeName(rawName, `مهمان ${room.participants.size + 1}`),
+        requestedAtMs: Date.now(),
+      };
+      room.pendingRequests.set(socketId, req);
+      room.lastActivityMs = Date.now();
+      return { status: 'pending', room, request: req };
+    }
+
+    const joined = this.joinRoom(socketId, code, rawName);
+    if (!joined) return { status: 'not_found' };
+    return { status: 'joined', room: joined };
+  }
+
+  public approveJoin(
+    room: Room,
+    hostSocketId: string,
+    targetSocketId: string,
+  ): { ok: boolean; participant?: Participant } {
+    if (room.hostId !== hostSocketId) return { ok: false };
+    const req = room.pendingRequests.get(targetSocketId);
+    if (!req) return { ok: false };
+    room.pendingRequests.delete(targetSocketId);
+
+    this.leaveRoom(targetSocketId);
+    const now = Date.now();
+    const participant: Participant = {
+      id: targetSocketId,
+      name: req.name,
+      isHost: false,
+      isBuffering: false,
+      durationMismatch: false,
+      joinedAtMs: now,
+    };
+    room.participants.set(targetSocketId, participant);
+    room.lastActivityMs = now;
+    this.socketToRoom.set(targetSocketId, room.code);
+    return { ok: true, participant };
+  }
+
+  public rejectJoin(room: Room, hostSocketId: string, targetSocketId: string): boolean {
+    if (room.hostId !== hostSocketId) return false;
+    return room.pendingRequests.delete(targetSocketId);
+  }
+
+  public removePendingBySocket(socketId: string): Room[] {
+    const affected: Room[] = [];
+    for (const room of this.rooms.values()) {
+      if (room.pendingRequests.delete(socketId)) {
+        affected.push(room);
+      }
+    }
+    return affected;
+  }
+
+  public kickParticipant(room: Room, hostSocketId: string, targetSocketId: string): boolean {
+    if (room.hostId !== hostSocketId || targetSocketId === hostSocketId) return false;
+    if (!room.participants.has(targetSocketId)) return false;
+    room.participants.delete(targetSocketId);
+    this.socketToRoom.delete(targetSocketId);
+    if (room.liveBroadcast && room.liveBroadcast.hostId === targetSocketId) {
+      room.liveBroadcast = null;
+    }
+    this.recomputeBufferPause(room);
+    room.lastActivityMs = Date.now();
+    return true;
+  }
+
+  public closeRoomByHost(
+    socketId: string,
+  ): { roomCode: string; participantIds: string[]; pendingIds: string[] } | null {
+    const code = this.socketToRoom.get(socketId);
+    if (!code) return null;
+    const room = this.rooms.get(code);
+    if (!room || room.hostId !== socketId) return null;
+
+    const participantIds = Array.from(room.participants.keys());
+    const pendingIds = Array.from(room.pendingRequests.keys());
+    for (const pid of participantIds) {
+      this.socketToRoom.delete(pid);
+    }
+    this.rooms.delete(code);
+    return { roomCode: code, participantIds, pendingIds };
   }
 
   public setMediaSource(room: Room, socketId: string, media: MediaSource): boolean {
@@ -468,10 +582,12 @@ export class RoomManager {
       code: room.code,
       hostId: room.hostId,
       hostOnlyControl: room.hostOnlyControl,
+      requireApproval: room.requireApproval,
       media: room.media,
       playback: room.playback,
       subtitle: room.subtitle,
       participants: Array.from(room.participants.values()),
+      pendingRequests: Array.from(room.pendingRequests.values()),
       recentMessages: room.recentMessages,
       queue: room.queue,
       poll: room.poll,

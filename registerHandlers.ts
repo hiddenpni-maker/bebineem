@@ -49,14 +49,24 @@ export function registerSocketHandlers(
           return;
         }
 
-        const room = roomManager.joinRoom(socket.id, code, payload?.name ?? '');
-        if (!room) {
+        const result = roomManager.requestJoin(socket.id, code, payload?.name ?? '');
+        if (result.status === 'not_found') {
           if (typeof ack === 'function') {
-            ack({ ok: false, error: 'اتاقی با این کد پیدا نشد یا منقضی شده است.' });
+            ack({ ok: false, error: 'اتاقی با این کد پیدا نشد یا بسته شده است.' });
           }
           return;
         }
 
+        if (result.status === 'pending') {
+          if (typeof ack === 'function') {
+            ack({ ok: true, pending: true, code: result.room.code });
+          }
+          io.to(result.room.hostId).emit('room:join_request', result.request);
+          io.to(result.room.hostId).emit('room:updated', roomManager.serializeRoom(result.room));
+          return;
+        }
+
+        const room = result.room;
         socket.join(room.code);
         const serialized = roomManager.serializeRoom(room);
         if (typeof ack === 'function') {
@@ -66,7 +76,86 @@ export function registerSocketHandlers(
       },
     );
 
+    socket.on('room:cancel_join', () => {
+      const affected = roomManager.removePendingBySocket(socket.id);
+      for (const room of affected) {
+        io.to(room.hostId).emit('room:updated', roomManager.serializeRoom(room));
+      }
+    });
+
+    socket.on('room:set_approval_mode', (payload: { requireApproval?: boolean }) => {
+      const room = roomManager.getRoomBySocket(socket.id);
+      if (!room) return;
+      if (roomManager.setRequireApproval(room, socket.id, Boolean(payload?.requireApproval))) {
+        io.to(room.code).emit('room:updated', roomManager.serializeRoom(room));
+      }
+    });
+
+    socket.on('room:approve_join', (payload: { targetId?: string }) => {
+      const room = roomManager.getRoomBySocket(socket.id);
+      if (!room || !payload?.targetId) return;
+      const targetSocket = io.sockets.sockets.get(payload.targetId);
+      if (!targetSocket) {
+        roomManager.rejectJoin(room, socket.id, payload.targetId);
+        io.to(room.hostId).emit('room:updated', roomManager.serializeRoom(room));
+        return;
+      }
+      const res = roomManager.approveJoin(room, socket.id, payload.targetId);
+      if (res.ok) {
+        targetSocket.join(room.code);
+        const serialized = roomManager.serializeRoom(room);
+        targetSocket.emit('room:join_approved', { room: serialized });
+        io.to(room.code).emit('room:updated', serialized);
+      }
+    });
+
+    socket.on('room:reject_join', (payload: { targetId?: string }) => {
+      const room = roomManager.getRoomBySocket(socket.id);
+      if (!room || !payload?.targetId) return;
+      if (roomManager.rejectJoin(room, socket.id, payload.targetId)) {
+        io.to(payload.targetId).emit('room:join_rejected', { message: 'میزبان اجازه ورود به اتاق نداد.' });
+        io.to(room.hostId).emit('room:updated', roomManager.serializeRoom(room));
+      }
+    });
+
+    socket.on('room:kick', (payload: { targetId?: string }) => {
+      const room = roomManager.getRoomBySocket(socket.id);
+      if (!room || !payload?.targetId) return;
+      if (roomManager.kickParticipant(room, socket.id, payload.targetId)) {
+        const targetSocket = io.sockets.sockets.get(payload.targetId);
+        if (targetSocket) {
+          targetSocket.leave(room.code);
+          targetSocket.emit('room:closed', { reason: 'میزبان شما را از اتاق خارج کرد.' });
+        }
+        io.to(room.code).emit('room:updated', roomManager.serializeRoom(room));
+      }
+    });
+
+    const handleCloseRoomByHost = () => {
+      const closed = roomManager.closeRoomByHost(socket.id);
+      if (!closed) return false;
+      for (const pid of closed.participantIds) {
+        const s = io.sockets.sockets.get(pid);
+        if (s) {
+          s.leave(closed.roomCode);
+          if (pid !== socket.id) {
+            s.emit('room:closed', { reason: 'میزبان اتاق را بست و جلسه پایان یافت.' });
+          }
+        }
+      }
+      for (const pendingId of closed.pendingIds) {
+        io.to(pendingId).emit('room:join_rejected', { message: 'میزبان اتاق را بست.' });
+      }
+      return true;
+    };
+
+    socket.on('room:close', () => {
+      handleCloseRoomByHost();
+    });
+
     socket.on('room:leave', () => {
+      // If the host explicitly leaves/closes the room, close it for everyone!
+      if (handleCloseRoomByHost()) return;
       const { room, roomCode } = roomManager.leaveRoom(socket.id);
       if (roomCode) {
         socket.leave(roomCode);
@@ -402,6 +491,10 @@ export function registerSocketHandlers(
 
     socket.on('disconnect', () => {
       lastReactionAt.delete(socket.id);
+      const affectedPending = roomManager.removePendingBySocket(socket.id);
+      for (const r of affectedPending) {
+        io.to(r.hostId).emit('room:updated', roomManager.serializeRoom(r));
+      }
       const { room } = roomManager.leaveRoom(socket.id);
       if (room) {
         io.to(room.code).emit('room:updated', roomManager.serializeRoom(room));
