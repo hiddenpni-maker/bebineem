@@ -82,6 +82,13 @@ export interface PendingJoinRequest {
   requestedAtMs: number;
 }
 
+export interface VoiceParticipant {
+  id: string;
+  name: string;
+  muted: boolean;
+  joinedAtMs: number;
+}
+
 export interface Room {
   code: string;
   hostId: string;
@@ -92,6 +99,7 @@ export interface Room {
   subtitle: SubtitleState | null;
   participants: Map<string, Participant>;
   pendingRequests: Map<string, PendingJoinRequest>;
+  voiceParticipants: Map<string, VoiceParticipant>;
   recentMessages: ChatMessage[];
   queue: QueueItem[];
   poll: RoomPoll | null;
@@ -112,6 +120,7 @@ export interface SerializedRoom {
   subtitle: SubtitleState | null;
   participants: Participant[];
   pendingRequests: PendingJoinRequest[];
+  voiceParticipants: VoiceParticipant[];
   recentMessages: ChatMessage[];
   queue: QueueItem[];
   poll: RoomPoll | null;

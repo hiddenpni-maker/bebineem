@@ -489,6 +489,51 @@ export function registerSocketHandlers(
       });
     });
 
+    // --- Voice Chat over WSS Port 443 (100% VPN-free in Iran) ---
+    socket.on('voice:join', () => {
+      const room = roomManager.getRoomBySocket(socket.id);
+      if (!room) return;
+      const vp = roomManager.joinVoice(room, socket.id);
+      if (vp) {
+        io.to(room.code).emit('room:updated', roomManager.serializeRoom(room));
+        socket.to(room.code).emit('voice:peer_joined', { peerId: socket.id, name: vp.name });
+      }
+    });
+
+    socket.on('voice:leave', () => {
+      const room = roomManager.getRoomBySocket(socket.id);
+      if (!room) return;
+      if (roomManager.leaveVoice(room, socket.id)) {
+        io.to(room.code).emit('voice:peer_left', { peerId: socket.id });
+        io.to(room.code).emit('room:updated', roomManager.serializeRoom(room));
+      }
+    });
+
+    socket.on('voice:mute', (payload?: { muted?: boolean }) => {
+      const room = roomManager.getRoomBySocket(socket.id);
+      if (!room) return;
+      if (roomManager.setVoiceMuted(room, socket.id, Boolean(payload?.muted))) {
+        io.to(room.code).emit('room:updated', roomManager.serializeRoom(room));
+      }
+    });
+
+    socket.on(
+      'voice:chunk',
+      (payload?: { mimeType?: string; isInit?: boolean; chunk?: Buffer | ArrayBuffer }) => {
+        const room = roomManager.getRoomBySocket(socket.id);
+        if (!room || !room.voiceParticipants.has(socket.id)) return;
+        const vp = room.voiceParticipants.get(socket.id);
+        if (!vp || vp.muted || !payload?.chunk) return;
+        socket.to(room.code).emit('voice:chunk', {
+          senderId: socket.id,
+          senderName: vp.name,
+          mimeType: payload.mimeType || 'audio/webm;codecs=opus',
+          isInit: Boolean(payload.isInit),
+          chunk: payload.chunk,
+        });
+      },
+    );
+
     socket.on('disconnect', () => {
       lastReactionAt.delete(socket.id);
       const affectedPending = roomManager.removePendingBySocket(socket.id);

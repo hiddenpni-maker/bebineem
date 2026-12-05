@@ -9,6 +9,7 @@ import {
   RoomPoll,
   SerializedRoom,
   SubtitleState,
+  VoiceParticipant,
 } from '../types/room';
 
 const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -73,6 +74,7 @@ export class RoomManager {
       subtitle: null,
       participants: new Map([[socketId, host]]),
       pendingRequests: new Map(),
+      voiceParticipants: new Map(),
       recentMessages: [],
       queue: [],
       poll: null,
@@ -136,6 +138,7 @@ export class RoomManager {
     }
 
     room.participants.delete(socketId);
+    room.voiceParticipants.delete(socketId);
     if (room.liveBroadcast && room.liveBroadcast.hostId === socketId) {
       room.liveBroadcast = null;
     }
@@ -577,6 +580,36 @@ export class RoomManager {
     return true;
   }
 
+  public joinVoice(room: Room, socketId: string): VoiceParticipant | null {
+    const participant = room.participants.get(socketId);
+    if (!participant) return null;
+    const existing = room.voiceParticipants.get(socketId);
+    if (existing) return existing;
+    const vp: VoiceParticipant = {
+      id: socketId,
+      name: participant.name,
+      muted: false,
+      joinedAtMs: Date.now(),
+    };
+    room.voiceParticipants.set(socketId, vp);
+    room.lastActivityMs = Date.now();
+    return vp;
+  }
+
+  public leaveVoice(room: Room, socketId: string): boolean {
+    const deleted = room.voiceParticipants.delete(socketId);
+    if (deleted) room.lastActivityMs = Date.now();
+    return deleted;
+  }
+
+  public setVoiceMuted(room: Room, socketId: string, muted: boolean): boolean {
+    const vp = room.voiceParticipants.get(socketId);
+    if (!vp) return false;
+    vp.muted = muted;
+    room.lastActivityMs = Date.now();
+    return true;
+  }
+
   public serializeRoom(room: Room): SerializedRoom {
     return {
       code: room.code,
@@ -588,6 +621,7 @@ export class RoomManager {
       subtitle: room.subtitle,
       participants: Array.from(room.participants.values()),
       pendingRequests: Array.from(room.pendingRequests.values()),
+      voiceParticipants: Array.from(room.voiceParticipants.values()),
       recentMessages: room.recentMessages,
       queue: room.queue,
       poll: room.poll,
