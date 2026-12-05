@@ -92,6 +92,9 @@ export function registerSocketHandlers(
           ack({ ok: true, room: serialized });
         }
         socket.to(room.code).emit('room:updated', serialized);
+        if (room.voiceParticipants.size > 0) {
+          socket.to(room.code).emit('voice:peer_joined', { peerId: socket.id, name: payload?.name ?? 'کاربر' });
+        }
       },
     );
 
@@ -125,6 +128,9 @@ export function registerSocketHandlers(
         const serialized = roomManager.serializeRoom(room);
         targetSocket.emit('room:join_approved', { room: serialized });
         io.to(room.code).emit('room:updated', serialized);
+        if (room.voiceParticipants.size > 0) {
+          targetSocket.to(room.code).emit('voice:peer_joined', { peerId: payload.targetId, name: 'کاربر' });
+        }
       }
     });
 
