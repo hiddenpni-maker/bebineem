@@ -88,7 +88,7 @@ async function getIceServers(): Promise<IceServerEntry[]> {
 app.get('/health', (_req, res) => {
   res.json({
     service: 'bebineem-server',
-    version: '2.9.0',
+    version: '2.9.2',
     status: 'ok',
     turnConfigured: Boolean(
       (process.env.TURN_USERNAME && process.env.TURN_CREDENTIAL) ||

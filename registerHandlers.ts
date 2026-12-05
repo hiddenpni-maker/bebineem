@@ -467,8 +467,8 @@ export function registerSocketHandlers(
           return;
         }
         const b64 = (payload?.audioBase64 ?? '').trim();
-        if (!b64 || b64.length > 360_000) {
-          socket.emit('room:error', { message: 'حجم پیام صوتی بیش از حد مجاز است (حداکثر ۲۰ ثانیه).' });
+        if (!b64 || b64.length > 900_000) {
+          socket.emit('room:error', { message: 'حجم پیام صوتی بیش از حد مجاز است (حداکثر ۶۰ ثانیه).' });
           return;
         }
         const msg = roomManager.addVoiceMessage(
@@ -640,7 +640,7 @@ export function registerSocketHandlers(
       'voice:ptt',
       (payload?: { audioBase64?: string; audioMime?: string; durationSec?: number }) => {
         const now = Date.now();
-        if (now - (lastPttAt.get(socket.id) ?? 0) < 700) return;
+        if (now - (lastPttAt.get(socket.id) ?? 0) < 300) return;
         lastPttAt.set(socket.id, now);
         const room = roomManager.getRoomBySocket(socket.id);
         if (!room) return;
