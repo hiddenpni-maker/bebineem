@@ -16,6 +16,7 @@ export function registerSocketHandlers(
   const lastReactionAt = new Map<string, number>();
   const lastChatAt = new Map<string, number>();
   const lastCreateAt = new Map<string, number>();
+  const lastPttAt = new Map<string, number>();
   const MAX_VOICE_CHUNK_BYTES = 64 * 1024;
   const MAX_RELAY_CHUNK_BYTES = 1536 * 1024;
 
@@ -627,10 +628,46 @@ export function registerSocketHandlers(
       },
     );
 
+
+    // Cross-platform Push-to-Talk voice clip relay (Android / Windows / Web over WSS 443, zero echo)
+    socket.on(
+      'voice:ptt',
+      (payload?: { audioBase64?: string; audioMime?: string; durationSec?: number }) => {
+        const now = Date.now();
+        if (now - (lastPttAt.get(socket.id) ?? 0) < 700) return;
+        lastPttAt.set(socket.id, now);
+        const room = roomManager.getRoomBySocket(socket.id);
+        if (!room) return;
+        const p = room.participants.get(socket.id);
+        if (!p) return;
+        if (p.isMutedByHost) {
+          socket.emit('room:error', { message: '🔇 شما توسط میزبان میوت شده‌اید.' });
+          return;
+        }
+        const b64 = (payload?.audioBase64 ?? '').trim();
+        if (!b64 || b64.length > 360_000) {
+          socket.emit('room:error', { message: 'حجم صدای ارسالی بیش از حد مجاز است (حداکثر ۱۵ ثانیه).' });
+          return;
+        }
+        const rawMime = (payload?.audioMime ?? 'audio/mp4').trim().slice(0, 48);
+        const safeMime = /^audio\/[a-zA-Z0-9.+_-]+/.test(rawMime) ? rawMime : 'audio/mp4';
+        const durationSec = Math.max(1, Math.min(20, Math.round(Number(payload?.durationSec ?? 1))));
+        socket.to(room.code).emit('voice:ptt', {
+          id: `${socket.id}-${now}`,
+          senderId: socket.id,
+          senderName: p.name,
+          audioBase64: b64,
+          audioMime: safeMime,
+          durationSec,
+        });
+      },
+    );
+
     socket.on('disconnect', () => {
       lastReactionAt.delete(socket.id);
       lastChatAt.delete(socket.id);
       lastCreateAt.delete(socket.id);
+      lastPttAt.delete(socket.id);
       const affectedPending = roomManager.removePendingBySocket(socket.id);
       for (const r of affectedPending) {
         io.to(r.hostId).emit('room:updated', roomManager.serializeRoom(r));
