@@ -60,6 +60,7 @@ export class RoomManager {
       name: hostName,
       isHost: true,
       isBuffering: false,
+      isMutedByHost: false,
       durationMismatch: false,
       joinedAtMs: now,
     };
@@ -69,6 +70,7 @@ export class RoomManager {
       hostId: socketId,
       hostOnlyControl: false,
       requireApproval: false,
+      chatLocked: false,
       media: { mode: 'none', title: '' },
       playback: {
         isPlaying: false,
@@ -115,6 +117,7 @@ export class RoomManager {
       name: this.sanitizeName(rawName, wasEmpty ? 'میزبان' : `مهمان ${room.participants.size + 1}`),
       isHost: wasEmpty,
       isBuffering: false,
+      isMutedByHost: false,
       durationMismatch: false,
       joinedAtMs: now,
     };
@@ -191,6 +194,55 @@ export class RoomManager {
     return true;
   }
 
+  public setChatLocked(room: Room, socketId: string, locked: boolean): boolean {
+    if (room.hostId !== socketId) return false;
+    room.chatLocked = locked;
+    room.lastActivityMs = Date.now();
+    return true;
+  }
+
+  public setUserMutedByHost(room: Room, hostSocketId: string, targetSocketId: string, muted: boolean): boolean {
+    if (room.hostId !== hostSocketId || targetSocketId === hostSocketId) return false;
+    const target = room.participants.get(targetSocketId);
+    if (!target) return false;
+    target.isMutedByHost = muted;
+    const vp = room.voiceParticipants.get(targetSocketId);
+    if (vp && muted) {
+      vp.muted = true;
+    }
+    room.lastActivityMs = Date.now();
+    return true;
+  }
+
+  public addVoiceMessage(
+    room: Room,
+    socketId: string,
+    audioBase64: string,
+    audioMime: string,
+    durationSec: number,
+  ): ChatMessage | null {
+    const participant = room.participants.get(socketId);
+    if (!participant) return null;
+    if (participant.isMutedByHost) return null;
+    if (room.chatLocked && room.hostId !== socketId) return null;
+    const message: ChatMessage = {
+      id: crypto.randomUUID(),
+      senderId: socketId,
+      senderName: participant.name,
+      text: '🎤 پیام صوتی',
+      sentAtMs: Date.now(),
+      audioBase64,
+      audioMime: (audioMime || 'audio/webm').slice(0, 60),
+      durationSec: Math.max(1, Math.min(60, Math.round(durationSec || 1))),
+    };
+    room.recentMessages.push(message);
+    if (room.recentMessages.length > MAX_CHAT_HISTORY) {
+      room.recentMessages.shift();
+    }
+    room.lastActivityMs = Date.now();
+    return message;
+  }
+
   public setRequireApproval(room: Room, socketId: string, requireApproval: boolean): boolean {
     if (room.hostId !== socketId) return false;
     room.requireApproval = requireApproval;
@@ -248,6 +300,7 @@ export class RoomManager {
       name: req.name,
       isHost: false,
       isBuffering: false,
+      isMutedByHost: false,
       durationMismatch: false,
       joinedAtMs: now,
     };
@@ -621,6 +674,7 @@ export class RoomManager {
       hostId: room.hostId,
       hostOnlyControl: room.hostOnlyControl,
       requireApproval: room.requireApproval,
+      chatLocked: room.chatLocked,
       media: room.media,
       playback: room.playback,
       subtitle: room.subtitle,

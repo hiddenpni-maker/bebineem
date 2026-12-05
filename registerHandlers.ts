@@ -183,6 +183,28 @@ export function registerSocketHandlers(
       }
     });
 
+    socket.on('room:set_chat_locked', (payload: { chatLocked?: boolean }) => {
+      const room = roomManager.getRoomBySocket(socket.id);
+      if (!room) return;
+      if (roomManager.setChatLocked(room, socket.id, Boolean(payload?.chatLocked))) {
+        io.to(room.code).emit('room:updated', roomManager.serializeRoom(room));
+      }
+    });
+
+    socket.on('room:mute_user', (payload: { targetId?: string; muted?: boolean }) => {
+      const room = roomManager.getRoomBySocket(socket.id);
+      if (!room || !payload?.targetId) return;
+      const muted = Boolean(payload?.muted);
+      if (roomManager.setUserMutedByHost(room, socket.id, payload.targetId, muted)) {
+        io.to(payload.targetId).emit('room:error', {
+          message: muted
+            ? '🔇 میزبان میکروفون و صدای شما را بست.'
+            : '🔊 میزبان محدودیت صدای شما را برداشت.',
+        });
+        io.to(room.code).emit('room:updated', roomManager.serializeRoom(room));
+      }
+    });
+
     socket.on('room:set_control_mode', (payload: { hostOnlyControl?: boolean }) => {
       const room = roomManager.getRoomBySocket(socket.id);
       if (!room) return;
@@ -409,11 +431,51 @@ export function registerSocketHandlers(
       lastChatAt.set(socket.id, now);
       const room = roomManager.getRoomBySocket(socket.id);
       if (!room) return;
+      if (room.chatLocked && room.hostId !== socket.id) {
+        socket.emit('room:error', { message: '🔒 چت توسط میزبان بسته شده است.' });
+        return;
+      }
       const message = roomManager.addChatMessage(room, socket.id, payload?.text ?? '');
       if (message) {
         io.to(room.code).emit('chat:message', message);
       }
     });
+
+    socket.on(
+      'chat:voice',
+      (payload?: { audioBase64?: string; audioMime?: string; durationSec?: number }) => {
+        const now = Date.now();
+        if (now - (lastChatAt.get(socket.id) ?? 0) < 1200) return;
+        lastChatAt.set(socket.id, now);
+        const room = roomManager.getRoomBySocket(socket.id);
+        if (!room) return;
+        const p = room.participants.get(socket.id);
+        if (!p) return;
+        if (p.isMutedByHost) {
+          socket.emit('room:error', { message: '🔇 شما توسط میزبان میوت شده‌اید.' });
+          return;
+        }
+        if (room.chatLocked && room.hostId !== socket.id) {
+          socket.emit('room:error', { message: '🔒 چت توسط میزبان بسته شده است.' });
+          return;
+        }
+        const b64 = (payload?.audioBase64 ?? '').trim();
+        if (!b64 || b64.length > 360_000) {
+          socket.emit('room:error', { message: 'حجم پیام صوتی بیش از حد مجاز است (حداکثر ۲۰ ثانیه).' });
+          return;
+        }
+        const msg = roomManager.addVoiceMessage(
+          room,
+          socket.id,
+          b64,
+          payload?.audioMime ?? 'audio/webm',
+          Number(payload?.durationSec ?? 1),
+        );
+        if (msg) {
+          io.to(room.code).emit('chat:message', msg);
+        }
+      },
+    );
 
     socket.on('chat:typing', (payload: { isTyping?: boolean }) => {
       const room = roomManager.getRoomBySocket(socket.id);
@@ -516,6 +578,11 @@ export function registerSocketHandlers(
     socket.on('voice:join', () => {
       const room = roomManager.getRoomBySocket(socket.id);
       if (!room) return;
+      const p = room.participants.get(socket.id);
+      if (p?.isMutedByHost) {
+        socket.emit('room:error', { message: '🔇 شما توسط میزبان میوت شده‌اید.' });
+        return;
+      }
       const vp = roomManager.joinVoice(room, socket.id);
       if (vp) {
         io.to(room.code).emit('room:updated', roomManager.serializeRoom(room));
@@ -545,8 +612,9 @@ export function registerSocketHandlers(
       (payload?: { mimeType?: string; isInit?: boolean; chunk?: Buffer | ArrayBuffer }) => {
         const room = roomManager.getRoomBySocket(socket.id);
         if (!room || !room.voiceParticipants.has(socket.id)) return;
+        const p = room.participants.get(socket.id);
         const vp = room.voiceParticipants.get(socket.id);
-        if (!vp || vp.muted || !payload?.chunk) return;
+        if (!vp || vp.muted || p?.isMutedByHost || !payload?.chunk) return;
         const voiceBytes = Buffer.isBuffer(payload.chunk) ? payload.chunk.byteLength : (payload.chunk as ArrayBuffer).byteLength ?? 0;
         if (voiceBytes <= 0 || voiceBytes > MAX_VOICE_CHUNK_BYTES) return;
         socket.to(room.code).emit('voice:chunk', {

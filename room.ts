@@ -33,6 +33,7 @@ export interface Participant {
   name: string;
   isHost: boolean;
   isBuffering: boolean;
+  isMutedByHost: boolean;
   localDurationSec?: number;
   durationMismatch: boolean;
   joinedAtMs: number;
@@ -44,6 +45,9 @@ export interface ChatMessage {
   senderName: string;
   text: string;
   sentAtMs: number;
+  audioBase64?: string;
+  audioMime?: string;
+  durationSec?: number;
 }
 
 export interface QueueItem {
@@ -94,6 +98,7 @@ export interface Room {
   hostId: string;
   hostOnlyControl: boolean;
   requireApproval: boolean;
+  chatLocked: boolean;
   media: MediaSource;
   playback: PlaybackState;
   subtitle: SubtitleState | null;
@@ -115,6 +120,7 @@ export interface SerializedRoom {
   hostId: string;
   hostOnlyControl: boolean;
   requireApproval: boolean;
+  chatLocked: boolean;
   media: MediaSource;
   playback: PlaybackState;
   subtitle: SubtitleState | null;
