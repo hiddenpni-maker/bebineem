@@ -13,7 +13,13 @@ const ROOM_IDLE_TTL_MS = Number(process.env.ROOM_IDLE_TTL_MS || 7200000);
 
 const app = express();
 app.use(cors({ origin: CORS_ORIGIN }));
-app.use(express.json());
+app.use(express.json({ limit: '256kb' }));
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  next();
+});
 
 const roomManager = new RoomManager(ROOM_IDLE_TTL_MS);
 
@@ -82,7 +88,7 @@ async function getIceServers(): Promise<IceServerEntry[]> {
 app.get('/health', (_req, res) => {
   res.json({
     service: 'bebineem-server',
-    version: '2.6.0',
+    version: '2.7.0',
     status: 'ok',
     turnConfigured: Boolean(
       (process.env.TURN_USERNAME && process.env.TURN_CREDENTIAL) ||

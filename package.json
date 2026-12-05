@@ -1,6 +1,6 @@
 {
   "name": "bebineem-server",
-  "version": "1.0.0",
+  "version": "2.7.0",
   "description": "Real-time sync, Persian subtitle relay, and chat server for Bebineem watch-party app",
   "main": "dist/index.js",
   "scripts": {

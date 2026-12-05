@@ -14,6 +14,10 @@ export function registerSocketHandlers(
   options: HandlerOptions,
 ): void {
   const lastReactionAt = new Map<string, number>();
+  const lastChatAt = new Map<string, number>();
+  const lastCreateAt = new Map<string, number>();
+  const MAX_VOICE_CHUNK_BYTES = 64 * 1024;
+  const MAX_RELAY_CHUNK_BYTES = 1536 * 1024;
 
   io.on('connection', (socket: Socket) => {
     // NTP-style clock offset ping so clients stay synchronized despite local clock drift.
@@ -29,7 +33,21 @@ export function registerSocketHandlers(
     socket.on(
       'room:create',
       (payload: { name?: string }, ack?: (res: unknown) => void) => {
+        const now = Date.now();
+        if (now - (lastCreateAt.get(socket.id) ?? 0) < 3000) {
+          if (typeof ack === 'function') {
+            ack({ ok: false, error: 'لطفاً چند ثانیه صبر کن و دوباره امتحان کن.' });
+          }
+          return;
+        }
+        lastCreateAt.set(socket.id, now);
         const room = roomManager.createRoom(socket.id, payload?.name ?? '');
+        if (!room) {
+          if (typeof ack === 'function') {
+            ack({ ok: false, error: 'ظرفیت سرور موقتاً پر است. لطفاً کمی بعد تلاش کن.' });
+          }
+          return;
+        }
         socket.join(room.code);
         const serialized = roomManager.serializeRoom(room);
         if (typeof ack === 'function') {
@@ -386,6 +404,9 @@ export function registerSocketHandlers(
     });
 
     socket.on('chat:send', (payload: { text?: string }) => {
+      const now = Date.now();
+      if (now - (lastChatAt.get(socket.id) ?? 0) < 300) return;
+      lastChatAt.set(socket.id, now);
       const room = roomManager.getRoomBySocket(socket.id);
       if (!room) return;
       const message = roomManager.addChatMessage(room, socket.id, payload?.text ?? '');
@@ -451,6 +472,8 @@ export function registerSocketHandlers(
         const room = roomManager.getRoomBySocket(socket.id);
         if (!room || !room.liveBroadcast || room.liveBroadcast.hostId !== socket.id) return;
         if (!payload?.chunk) return;
+        const relayBytes = Buffer.isBuffer(payload.chunk) ? payload.chunk.byteLength : (payload.chunk as ArrayBuffer).byteLength ?? 0;
+        if (relayBytes <= 0 || relayBytes > MAX_RELAY_CHUNK_BYTES) return;
         socket.to(room.code).emit('relay:chunk', {
           hostId: socket.id,
           hostName: room.liveBroadcast.hostName,
@@ -524,6 +547,8 @@ export function registerSocketHandlers(
         if (!room || !room.voiceParticipants.has(socket.id)) return;
         const vp = room.voiceParticipants.get(socket.id);
         if (!vp || vp.muted || !payload?.chunk) return;
+        const voiceBytes = Buffer.isBuffer(payload.chunk) ? payload.chunk.byteLength : (payload.chunk as ArrayBuffer).byteLength ?? 0;
+        if (voiceBytes <= 0 || voiceBytes > MAX_VOICE_CHUNK_BYTES) return;
         socket.to(room.code).emit('voice:chunk', {
           senderId: socket.id,
           senderName: vp.name,
@@ -536,6 +561,8 @@ export function registerSocketHandlers(
 
     socket.on('disconnect', () => {
       lastReactionAt.delete(socket.id);
+      lastChatAt.delete(socket.id);
+      lastCreateAt.delete(socket.id);
       const affectedPending = roomManager.removePendingBySocket(socket.id);
       for (const r of affectedPending) {
         io.to(r.hostId).emit('room:updated', roomManager.serializeRoom(r));

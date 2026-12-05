@@ -16,6 +16,7 @@ const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const ROOM_CODE_LENGTH = 6;
 const MAX_CHAT_HISTORY = 80;
 const MAX_QUEUE_ITEMS = 30;
+const MAX_ROOMS = Number(process.env.MAX_ROOMS || 500);
 const DURATION_MISMATCH_THRESHOLD_SEC = 3.0;
 /** Keep an empty room alive for 2 minutes so mobile hosts can switch apps to share the code. */
 const EMPTY_ROOM_GRACE_MS = 120_000;
@@ -43,7 +44,11 @@ export class RoomManager {
     return crypto.randomBytes(3).toString('hex').toUpperCase();
   }
 
-  public createRoom(socketId: string, rawName: string): Room {
+  public createRoom(socketId: string, rawName: string): Room | null {
+    if (this.rooms.size >= MAX_ROOMS) {
+      this.cleanupIdleRooms();
+      if (this.rooms.size >= MAX_ROOMS) return null;
+    }
     this.leaveRoom(socketId);
 
     const now = Date.now();
