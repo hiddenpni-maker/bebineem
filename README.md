@@ -1,44 +1,32 @@
-# ببینیم (Bebineem) 🦊🎬
+# Bebineem Sync Server (ببینیم)
 
-**یه سینمای آنلاین دنج و بی‌دردسر برای اینکه با دوستات یا عشقت از راه دور هم‌زمان فیلم ببینین؛ چه روی ویندوز، چه روی اندروید!**
+Real-time watch-party signaling, playback synchronization, Persian subtitle relay, voice chat relay, and polling server for **[Bebineem App](https://github.com/hiddenpni-maker/bebineem-app)**.
 
-**A cozy, zero-headache watch-party app for Windows & Android — made so you and your friends can watch movies together in sync without lag or broken subtitles.**
+> Looking for the Android / Windows application? Visit [**hiddenpni-maker/bebineem-app**](https://github.com/hiddenpni-maker/bebineem-app).
 
----
+## Features
 
-## چرا «ببینیم» با بقیه فرق داره؟ | Why Bebineem?
+- **Room & Host Controls:** Create/join watch rooms with approval queue, host-only playback control, chat lock, playlist queue, and live polls.
+- **Smooth Playback Sync:** Broadcasts playback state, buffering pauses, subtitle files, and subtitle timing offsets across participants.
+- **Voice & Relay Transport:** Built-in Socket.IO WSS relay for voice notes, push-to-talk audio, and local media chunk relay without peer-to-peer NAT failures.
+- **Health & Config Endpoints:** `GET /`, `GET /health`, and `GET /ice-config`.
 
-- **فایل‌های MKV و x265 رو بدون دردسر پخش می‌کنه:** دیگه خبری از صفحه سیاه یا قطع شدن صدای AC3 مثل مرورگرها نیست؛ مستقیم با موتور `libmpv` پخش میشه.
-  *(Plays MKV, x265, and AC3/EAC3 natively using `libmpv` — no browser codec headaches.)*
-- **دردسر زیرنویس فارسی تمومه:** فقط میزبان فایل `.srt` رو می‌ندازه تو برنامه؛ خود برنامه انکودینگ خراب (حروف عجیب‌غریب) رو درست می‌کنه، نقطه‌گذاری راست‌به‌چپ رو مرتب می‌کنه و هم‌زمان برای کل اتاق می‌فرسته.
-  *(Automatic Persian SRT fixer & instant subtitle broadcast from host to everyone in the room.)*
-- **سینک نرم بدون پرش رو مخ:** اگه اینترنت یک نفر یه لحظه کُند بشه، فیلم مدام تیک نمی‌زنه؛ سرعت خیلی نامحسوس روی `1.05x` میره تا نرم به بقیه برسه.
-  *(Smooth drift correction at 1.05x/0.95x instead of jarring jumps, plus auto-pause when someone buffers.)*
-- **دو حالت تماشا بدون مصرف ترافیک سرور:** هم می‌تونین فایل رو از گوشی/کامپیوتر خودتون انتخاب کنین، هم لینک مستقیم دانلود بدین.
-  *(Watch using local files on your device or direct download URLs — zero video traffic goes through the server.)*
-- **دوزبانه (فارسی و انگلیسی) + آپدیت روباهی قابل ادامه:** وسط دانلود آپدیت از برنامه بیای بیرون، دفعه بعد از همون درصد قبلی ادامه میده!
-  *(Full FA/EN bilingual UI with a Discord-style Fox updater that resumes downloads where you left off.)*
+## Environment Variables
 
----
+Copy `.env.example` to `.env` if needed:
 
-## شروع سریع | Quick Start
+- `PORT` — HTTP/WebSocket port (default: `3000`)
+- `MAX_ROOMS` — Maximum concurrent active rooms (default: `150`)
+- `ALLOWED_ORIGINS` — Comma-separated CORS allowlist (defaults to `https://hiddenpni-maker.github.io`, localhost dev origins)
+- `PROTOCOL_COMPAT` — Keep legacy v2.9 compatibility (`1` by default, set `0` when all clients use v3.0+)
 
-### ۱. روشن کردن سرور رایگان (بدون نیاز به کدنویسی)
-مخزن رو روی گیت‌هاب بذار و توی `render.yaml` یا Render.com با ۲ کلیک وصل کن تا سرور رایگان بالا بیاد. راهنمای کاملش داخل فایل [`DEPLOY_FREE.md`](./DEPLOY_FREE.md) هست.
+## Local Development & Build
 
-### ۲. اجرای سرور روی سیستم خودت (اختیاری)
 ```bash
-cd server
-cp .env.example .env
-npm install
-npm run dev
+npm ci
+npm run typecheck
+npm run build
+npm start
 ```
 
-### ۳. اجرای اپلیکیشن (ویندوز و اندروید)
-```bash
-cd app
-flutter create --platforms=android,windows --project-name bebineem --org ir.bebineem .
-flutter pub get
-flutter test
-flutter run -d windows   # or: flutter run -d android
-```
+For Railway / Render deployment, use the included `Dockerfile`, `railway.json`, or `render.yaml` (`DEPLOY_FREE.md`).
