@@ -1,0 +1,13 @@
+{
+  "latest_version": "2.0.0",
+  "min_supported_version": "1.0.0",
+  "servers": [
+    "https://bebineem-production.up.railway.app"
+  ],
+  "downloads": {
+    "android_apk": "https://github.com/hiddenpni-maker/bebineem-app/actions",
+    "windows_zip": "https://github.com/hiddenpni-maker/bebineem-app/actions"
+  },
+  "changelog_fa": "نسخه ۲.۰ ببینیم: پخش مستقیم فایل روی Wi-Fi/LAN بدون فشار به سرور، تمام‌صفحه حرفه‌ای، انتخاب ترک صدا و زیرنویس داخلی MKV، نظرسنجی زنده فیلم، صف پخش سریال، شمارش معکوس ۳-۲-۱، ورودی هوشمند کد ۶ رقمی و مهلت ۲ دقیقه‌ای اتاق!",
+  "changelog_en": "Bebineem v2.0: Zero-server LAN Wi-Fi file streaming, true fullscreen, MKV audio/subtitle track picker, live movie polls, up-next queue, 3-2-1 countdown, smart 6-char room code paste, and 2-minute room grace period!"
+}
